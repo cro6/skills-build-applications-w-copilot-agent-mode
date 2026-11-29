@@ -30,20 +30,38 @@ OctoFit Tracker is a three-tier application for a school fitness program. The st
 
 Record your plan here before editing code.
 
-- Presentation tier decision:
-- Logic tier decision:
-- Data tier decision:
-- Activity tracking approach:
-- Team management approach:
-- Leaderboard approach:
-- Workout suggestions approach:
+- Presentation tier decision: React owns route rendering and user-facing state only. It should use the shared API client in `octofit-tracker/frontend/src/api/client.ts`, render loading, success, empty, and accessible error states, and keep data transformations out of components. Use React Router for the four capability routes and Bootstrap for presentation.
+  - Technical choices: implement the shared fetch wrapper first, then one small capability view at a time using existing component patterns.
+  - Smallest safe implementation order: activities, teams, leaderboard, then workout suggestions with the seeded Mona email request.
+
+- Logic tier decision: Express and TypeScript own request validation, HTTP responses, and orchestration of Mongoose operations. Routes should remain thin under `/api/`, while explicit service functions own the activity, team, leaderboard, and workout business behavior.
+  - Technical choices: return deliberate 4xx responses for bad IDs and missing records, never allow Mongoose cast errors to become 500 responses, and keep Mongoose validation in schemas rather than services.
+  - Smallest safe implementation order: team validation and creation, activity reference/ID validation and creation, leaderboard aggregation/ranking, then personalized workout selection.
+
+- Data tier decision: MongoDB and Mongoose own persisted records and schema-level validation for users, teams, activities, and workouts. Seed data should use stable upserts and preserve unrelated records and any existing user data.
+  - Technical choices: require meaningful user, team, activity, and workout fields; default team membership to an empty array; reconcile Mona's previous team membership when her demo fixture moves to Octocats.
+  - Smallest safe implementation order: add and verify the four Mongoose schemas, then implement the idempotent seed fixture reconciliation.
+
+- Activity tracking approach: Store `user`, `team`, `type`, `minutes`, computed `points`, and `occurredAt` only after validating ObjectIds and confirming that both references exist. List existing activities in the API. Reject empty or malformed creates with a 4xx response.
+
+- Team management approach: Require a team name and mascot, default `members` to an empty array, and expose team members in both create and list responses. Keep name validation in the team schema and creation response behavior in the API/service layer.
+
+- Leaderboard approach: Aggregate activity `points` by team and sort descending. Return `teamName`, `totalPoints`, and a 1-based `rank`; do not rank teams with no activities ahead of populated entries.
+
+- Workout suggestions approach: Resolve the seeded or test-created user by email, prefer a workout matching the user's fitness goal or recent activity pattern, and include a reason that explains the match. Return a deliberate 4xx for an unknown email.
 
 ## Test plan
 
 Record the commands you run and what each failure means.
 
-- Data-tier command: `npm run test:data --prefix octofit-tracker/backend`
-- API command: `npm run test:api --prefix octofit-tracker/backend`
-- Frontend command: `npm test --prefix octofit-tracker/frontend`
-- Backend build command: `npm run build --prefix octofit-tracker/backend`
-- Frontend build command: `npm run build --prefix octofit-tracker/frontend`
+- **Data-tier command:** `npm run test:data --prefix octofit-tracker/backend`
+- **API command:** `npm run test:api --prefix octofit-tracker/backend`
+- **Frontend command:** `npm test --prefix octofit-tracker/frontend`
+- **After Mongoose schemas:** run `npm test --prefix octofit-tracker/backend`. The data suite should pass its user, team, activity, and workout validation cases; the seed case should remain passing or fail only until seed reconciliation is implemented.
+- **After seed reconciliation:** run `npm test --prefix octofit-tracker/backend`. The complete backend suite should now pass the data-contract seed test, including retention of unrelated records and Mona's Octocats membership.
+- **After team and activity services/routes:** run `npm test --prefix octofit-tracker/backend`. The API suite should pass team creation/listing and activity create/list invalid-ID and missing-reference cases.
+- **After leaderboard implementation:** run `npm test --prefix octofit-tracker/backend`. The API suite should pass the descending point totals and 1-based ranking assertions.
+- **After workout suggestion implementation:** run `npm test --prefix octofit-tracker/backend`. The API suite should pass personalized Mona and Hubot suggestions and the unknown-email 4xx case.
+- **After the shared API client and presentation views:** run `npm test --prefix octofit-tracker/frontend`. The frontend suite should pass route rendering, fetched data, Mona's encoded workout request, loading states, empty states, and accessible error alerts.
+- **After each backend tier step:** run `npm run build --prefix octofit-tracker/backend` to catch TypeScript and service/route integration errors.
+- **After frontend implementation:** run `npm run build --prefix octofit-tracker/frontend` to verify the React and Vite integration.
